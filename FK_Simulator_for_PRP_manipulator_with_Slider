@@ -1,0 +1,75 @@
+import numpy as np
+import matplotlib.pyplot as plt
+from matplotlib.widgets import Slider
+from mpl_toolkits.mplot3d import Axes3D
+
+
+# ====== Forward Kinematics Function ======
+def fk(L1, theta, L2):
+    """
+    Forward Kinematics for PRP robot
+    L1: prismatic joint along Z
+    theta: revolute joint (rotation in XY plane)
+    L2: prismatic joint in XY plane
+    """
+    x = L2 * np.cos(theta)
+    y = L2 * np.sin(theta)
+    z = L1
+    return x, y, z
+
+
+# ====== Initial Parameters ======
+L1_0 = 2.0  # initial prismatic length in Z
+theta0 = np.pi / 4  # initial rotation [rad]
+L2_0 = 5.0  # initial prismatic length in XY plane
+
+# ====== Plot Setup ======
+fig = plt.figure()
+ax = fig.add_subplot(111, projection='3d')
+plt.subplots_adjust(left=0.1, bottom=0.35)  # extra space for sliders
+
+ax.set_xlim(-12, 12)
+ax.set_ylim(-12, 12)
+ax.set_zlim(0, 12)
+ax.set_title("PRP Robot - Forward Kinematics Simulation with Sliders")
+
+# Robot line
+line, = ax.plot([], [], [], 'o-', lw=4, color="blue")
+end_eff_text = ax.text2D(0.05, 0.95, '', transform=ax.transAxes)
+
+
+# ====== Initial Plot ======
+def update_plot(L1, theta, L2):
+    x, y, z = fk(L1, theta, L2)
+    # Robot structure: base -> (0,0,L1) -> (x,y,z)
+    xs = [0, 0, x]
+    ys = [0, 0, y]
+    zs = [0, L1, z]
+
+    line.set_data(xs, ys)
+    line.set_3d_properties(zs)
+    end_eff_text.set_text(f"End-Effector: ({x:.2f}, {y:.2f}, {z:.2f})")
+    fig.canvas.draw_idle()
+
+
+update_plot(L1_0, theta0, L2_0)
+
+# ====== Sliders ======
+ax_L1 = plt.axes([0.2, 0.25, 0.65, 0.03])  # Z-prismatic
+ax_theta = plt.axes([0.2, 0.2, 0.65, 0.03])  # Revolute
+ax_L2 = plt.axes([0.2, 0.15, 0.65, 0.03])  # XY-prismatic
+
+slider_L1 = Slider(ax_L1, 'L1 (Z)', 0.1, 10, valinit=L1_0)
+slider_theta = Slider(ax_theta, 'Theta (rad)', -np.pi, np.pi, valinit=theta0)
+slider_L2 = Slider(ax_L2, 'L2 (XY)', 0.1, 10, valinit=L2_0)
+
+
+def slider_update(val):
+    update_plot(slider_L1.val, slider_theta.val, slider_L2.val)
+
+
+slider_L1.on_changed(slider_update)
+slider_theta.on_changed(slider_update)
+slider_L2.on_changed(slider_update)
+
+plt.show()

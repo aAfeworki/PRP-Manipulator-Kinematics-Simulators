@@ -1,0 +1,140 @@
+import numpy as np
+import tkinter as tk
+from tkinter import filedialog, messagebox
+import pandas as pd
+import matplotlib.pyplot as plt
+import matplotlib.animation as animation
+from mpl_toolkits.mplot3d import Axes3D
+
+# ====== Inverse Kinematics ======
+def ik(x, y, z):
+    L1 = z
+    theta = np.arctan2(y, x)
+    L2 = np.sqrt(x**2 + y**2)
+    return L1, theta, L2
+
+# ====== Run IK and Save Output ======
+def run_ik():
+    try:
+        # Get user input
+        x_expr = x_entry.get()
+        y_expr = y_entry.get()
+        z_expr = z_entry.get()
+        t_end = float(t_entry.get())
+        steps = int(steps_entry.get())
+
+        # Generate time vector
+        t = np.linspace(0, t_end, steps)
+
+        # Evaluate user functions
+        x_vals = [eval(x_expr, {"t": val, "np": np}) for val in t]
+        y_vals = [eval(y_expr, {"t": val, "np": np}) for val in t]
+        z_vals = [eval(z_expr, {"t": val, "np": np}) for val in t]
+
+        # Do IK
+        L1s, thetas, L2s = [], [], []
+        for x, y, z in zip(x_vals, y_vals, z_vals):
+            L1, th, L2 = ik(x, y, z)
+            L1s.append(L1)
+            thetas.append(th)
+            L2s.append(L2)
+
+        # Save CSV
+        data = {"time": t, "L1": L1s, "theta": thetas, "L2": L2s}
+        df = pd.DataFrame(data)
+
+        file_path = filedialog.asksaveasfilename(defaultextension=".csv",
+                                                 filetypes=[("CSV files", "*.csv")])
+        if file_path:
+            df.to_csv(file_path, index=False)
+            messagebox.showinfo("Success", f"File saved as {file_path}")
+
+        # Launch simulator
+        simulate(x_vals, y_vals, z_vals, L1s, thetas, L2s)
+
+    except Exception as e:
+        messagebox.showerror("Error", str(e))
+
+# ====== Simulator (Animation) ======
+def simulate(x_vals, y_vals, z_vals, L1s, thetas, L2s):
+    fig = plt.figure()
+    ax = fig.add_subplot(111, projection="3d")
+    ax.set_xlim(min(x_vals)-2, max(x_vals)+2)
+    ax.set_ylim(min(y_vals)-2, max(y_vals)+2)
+    ax.set_zlim(min(z_vals)-2, max(z_vals)+2)
+    ax.set_title("PRP Robot Simulator")
+
+    # Robot link
+    line, = ax.plot([], [], [], 'o-', lw=4, color="blue")
+    trace, = ax.plot([], [], [], 'r--', lw=1)
+
+    # Info box
+    info_text = ax.text2D(0.02, 0.95, '', transform=ax.transAxes, fontsize=10,
+                          verticalalignment='top', bbox=dict(boxstyle="round", facecolor="wheat", alpha=0.7))
+
+    x_history, y_history, z_history = [], [], []
+
+    def update(i):
+        x, y, z = x_vals[i], y_vals[i], z_vals[i]
+        L1, th, L2 = L1s[i], thetas[i], L2s[i]
+
+        # Robot structure: base -> (0,0,L1) -> (x,y,z)
+        xs = [0, 0, x]
+        ys = [0, 0, y]
+        zs = [0, L1, z]
+
+        line.set_data(xs, ys)
+        line.set_3d_properties(zs)
+
+        # Trace
+        x_history.append(x)
+        y_history.append(y)
+        z_history.append(z)
+        trace.set_data(x_history, y_history)
+        trace.set_3d_properties(z_history)
+
+        # Update info
+        info_text.set_text(
+            f"Step: {i+1}\nL1 = {L1:.3f}\nθ = {th:.3f} rad\nL2 = {L2:.3f}"
+        )
+
+        return line, trace, info_text
+
+    ani = animation.FuncAnimation(fig, update, frames=len(x_vals),
+                                  interval=100, blit=False, repeat=False)
+
+    plt.show()
+
+# ====== GUI Setup ======
+root = tk.Tk()
+root.title("PRP Robot - IK Generator & Simulator")
+
+tk.Label(root, text="x(t) function:").grid(row=0, column=0, sticky="w")
+x_entry = tk.Entry(root, width=40)
+x_entry.insert(0, "8*np.cos(t) + 2*np.cos(4*t)")
+x_entry.grid(row=0, column=1)
+
+tk.Label(root, text="y(t) function:").grid(row=1, column=0, sticky="w")
+y_entry = tk.Entry(root, width=40)
+y_entry.insert(0, "8*np.sin(t) - 2*np.sin(4*t)")
+y_entry.grid(row=1, column=1)
+
+tk.Label(root, text="z(t) function:").grid(row=2, column=0, sticky="w")
+z_entry = tk.Entry(root, width=40)
+z_entry.insert(0, "2 + np.sin(2*t)")  # default Z motion
+z_entry.grid(row=2, column=1)
+
+tk.Label(root, text="Simulation time (t_end):").grid(row=3, column=0, sticky="w")
+t_entry = tk.Entry(root, width=20)
+t_entry.insert(0, "6.28")  # 2π
+t_entry.grid(row=3, column=1, sticky="w")
+
+tk.Label(root, text="Steps:").grid(row=4, column=0, sticky="w")
+steps_entry = tk.Entry(root, width=20)
+steps_entry.insert(0, "200")
+steps_entry.grid(row=4, column=1, sticky="w")
+
+run_button = tk.Button(root, text="Generate IK + Simulate", command=run_ik)
+run_button.grid(row=5, column=0, columnspan=2, pady=10)
+
+root.mainloop()

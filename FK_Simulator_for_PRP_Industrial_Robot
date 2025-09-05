@@ -1,0 +1,172 @@
+import numpy as np
+import matplotlib
+matplotlib.use("TkAgg")  # embed matplotlib in Tkinter
+import matplotlib.pyplot as plt
+from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
+import matplotlib.animation as animation
+from mpl_toolkits.mplot3d import Axes3D
+import tkinter as tk
+from tkinter import scrolledtext, messagebox
+
+# ====== Forward Kinematics ======
+def fk(L1, theta, L2):
+    """
+    Forward Kinematics for PRP robot
+    L1: prismatic joint along Z
+    theta: revolute joint in XY plane
+    L2: prismatic joint in XY plane
+    """
+    x = L2 * np.cos(theta)
+    y = L2 * np.sin(theta)
+    z = L1
+    return x, y, z
+
+# ====== Globals ======
+ani = None
+is_paused = False
+frame_index = 0
+times, L1s, thetas, L2s = [], [], [], []
+x_history, y_history, z_history = [], [], []
+
+# ====== Animate function ======
+def animate(i):
+    global frame_index
+
+    if is_paused:
+        return line, trace, end_eff_text
+
+    if frame_index >= len(thetas):
+        return line, trace, end_eff_text
+
+    L1, theta, L2 = L1s[frame_index], thetas[frame_index], L2s[frame_index]
+    x, y, z = fk(L1, theta, L2)
+
+    # robot structure: base -> (0,0,L1) -> (x,y,z)
+    xs = [0, 0, x]
+    ys = [0, 0, y]
+    zs = [0, L1, z]
+
+    line.set_data(xs, ys)
+    line.set_3d_properties(zs)
+
+    # trace of end-effector
+    x_history.append(x)
+    y_history.append(y)
+    z_history.append(z)
+    trace.set_data(x_history, y_history)
+    trace.set_3d_properties(z_history)
+
+    # update info box
+    end_eff_text.set_text(
+        f"t = {times[frame_index]:.2f}\nL1 = {L1:.2f}\nθ = {theta:.2f} rad\nL2 = {L2:.2f}"
+    )
+
+    # highlight current line in text box
+    text_box.tag_remove("highlight", "1.0", tk.END)
+    line_number = f"{frame_index+1}.0"
+    text_box.tag_add("highlight", line_number, f"{line_number} lineend")
+    text_box.tag_config("highlight", background="yellow", foreground="black")
+    text_box.see(line_number)
+
+    frame_index += 1
+    return line, trace, end_eff_text
+
+# ====== Run Trajectory ======
+def run_trajectory():
+    global ani, times, L1s, thetas, L2s
+    global x_history, y_history, z_history, frame_index, is_paused
+
+    raw_text = text_box.get("1.0", tk.END).strip()
+    if not raw_text:
+        messagebox.showwarning("Warning", "No data pasted!")
+        return
+
+    # Parse pasted data: t, L1, theta, L2
+    lines = raw_text.splitlines()
+    times, L1s, thetas, L2s = [], [], [], []
+    for line in lines:
+        parts = line.split(",")
+        if len(parts) >= 4:
+            try:
+                t = float(parts[0])
+                L1 = float(parts[1])
+                th = float(parts[2])
+                L2 = float(parts[3])
+                times.append(t)
+                L1s.append(L1)
+                thetas.append(th)
+                L2s.append(L2)
+            except ValueError:
+                continue
+
+    if not thetas:
+        messagebox.showerror("Error", "Invalid data format!")
+        return
+
+    # Reset state
+    x_history, y_history, z_history = [], [], []
+    frame_index = 0
+    is_paused = False
+    pause_btn.config(text="Pause")
+    text_box.tag_remove("highlight", "1.0", tk.END)
+
+    if ani:
+        ani.event_source.stop()
+
+    ani = animation.FuncAnimation(
+        fig, animate,
+        frames=len(thetas),
+        interval=500,
+        blit=True,
+        repeat=True,
+        cache_frame_data=False
+    )
+    canvas.draw()
+
+# ====== Pause/Resume ======
+def toggle_pause():
+    global is_paused
+    is_paused = not is_paused
+    pause_btn.config(text="Resume" if is_paused else "Pause")
+
+# ====== Tkinter GUI ======
+root = tk.Tk()
+root.title("PRP Robot - Forward Kinematics Simulator")
+
+frame = tk.Frame(root)
+frame.pack(fill="both", expand=True)
+
+# Textbox for trajectory
+text_box = scrolledtext.ScrolledText(frame, width=35, height=20, wrap=tk.WORD)
+text_box.pack(side="left", fill="y", padx=5, pady=5)
+
+# Example trajectory (t, L1, theta, L2)
+example_text = "0,2.0,0.0,5.0\n1,3.0,0.5,6.0\n2,4.0,1.0,7.0\n3,5.0,1.5,8.0"
+text_box.insert(tk.END, example_text)
+
+# Matplotlib 3D Figure
+fig = plt.figure(figsize=(6,6))
+ax = fig.add_subplot(111, projection="3d")
+ax.set_xlim(-12, 12)
+ax.set_ylim(-12, 12)
+ax.set_zlim(0, 12)
+ax.set_title("PRP Robot - FK Animation")
+
+line, = ax.plot([], [], [], 'o-', lw=4, color="blue")
+trace, = ax.plot([], [], [], 'r--', lw=1)
+end_eff_text = ax.text2D(0.05, 0.95, '', transform=ax.transAxes, va="top")
+
+canvas = FigureCanvasTkAgg(fig, master=frame)
+canvas.get_tk_widget().pack(side="right", fill="both", expand=True)
+
+# Control buttons
+button_frame = tk.Frame(root)
+button_frame.pack(pady=5)
+
+run_btn = tk.Button(button_frame, text="Run Trajectory", command=run_trajectory)
+run_btn.pack(side="left", padx=5)
+
+pause_btn = tk.Button(button_frame, text="Pause", command=toggle_pause)
+pause_btn.pack(side="left", padx=5)
+
+root.mainloop()
